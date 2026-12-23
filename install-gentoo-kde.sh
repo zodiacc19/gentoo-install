@@ -86,10 +86,9 @@ USER_HASH=$(openssl passwd -6 "$USER_PASS")
 unset USER_PASS USER_PASS_CONFIRM
 [[ -n $USER_HASH ]] || die "falha ao gerar o hash da senha"
 
-read -rp "Fuso horário [America/Manaus]: " TZONE || die "entrada interrompida"
-TZONE=${TZONE:-America/Manaus}
-[[ $TZONE =~ ^[A-Za-z0-9_+.-]+(/[A-Za-z0-9_+.-]+)*$ ]] || die "fuso horário inválido"
-[[ -f /usr/share/zoneinfo/$TZONE ]] || die "fuso horário inexistente"
+# ---------- Fuso horário ----------
+TZONE="America/Manaus"
+echo "Fuso horário configurado automaticamente: $TZONE"
 
 echo
 echo "!!! ATENÇÃO: TODO O CONTEÚDO DE $DISK SERÁ APAGADO, SEM VOLTA !!!"
@@ -284,6 +283,7 @@ echo "==> Instalando base, rede, áudio, boot e ambiente gráfico (binários pri
   sys-kernel/linux-firmware \
   sys-fs/btrfs-progs \
   sys-fs/dosfstools \
+  sys-libs/timezone-data \
   net-misc/networkmanager \
   net-wireless/wpa_supplicant \
   app-admin/sudo \
@@ -583,65 +583,4 @@ chmod 700 "$H"
 for g in wheel audio video pipewire; do
   getent group "$g" >/dev/null 2>&1 || die "grupo $g não existe"
   id -nG "$USERNAME" | tr ' ' '\n' | grep -qx "$g" \
-    || die "usuário $USERNAME não pertence ao grupo $g"
-done
-
-[[ -e /etc/runlevels/boot/elogind ]] || die "elogind não está no runlevel boot"
-for s in dbus NetworkManager display-manager sysklogd chronyd local; do
-  [[ -e "/etc/runlevels/default/$s" ]] || die "$s não está no runlevel default"
-done
-[[ -x /etc/local.d/zram.start ]] || die "script zram.start não está executável"
-[[ -f "$SDDM_HOME/state.conf" ]] || die "state.conf do SDDM não encontrado"
-grep -q '^Session=plasma.desktop$' "$SDDM_HOME/state.conf" || die "SDDM não está configurado para Plasma Wayland"
-grep -Fqx "User=$USERNAME" "$SDDM_HOME/state.conf" || die "SDDM não está configurado com o usuário $USERNAME"
-
-# ---------- GRUB ----------
-echo "==> Instalando o GRUB no disco..."
-if (( UEFI )); then
-  if [[ -d /sys/firmware/efi/efivars ]] && ! mountpoint -q /sys/firmware/efi/efivars; then
-    mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
-  fi
-  if ! grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=Gentoo --recheck; then
-    warn "grub-install UEFI não conseguiu gravar a entrada NVRAM; usando instalação removível"
-    grub-install --target=x86_64-efi --efi-directory=/boot --removable --recheck
-  fi
-  [[ -f /boot/EFI/Gentoo/grubx64.efi || -f /boot/EFI/BOOT/BOOTX64.EFI ]] \
-    || die "GRUB EFI não encontrado na ESP"
-else
-  grub-install --target=i386-pc --recheck "$DISK"
-fi
-mkdir -p /boot/grub
-grub-mkconfig -o /boot/grub/grub.cfg
-grep -q "root=UUID=$ROOT_UUID" /boot/grub/grub.cfg \
-  || die "grub.cfg sem root=UUID=$ROOT_UUID"
-grep -q 'rootflags=subvol=@' /boot/grub/grub.cfg \
-  || die "grub.cfg sem rootflags=subvol=@"
-
-echo "==> Configuração do Gentoo concluída."
-CHROOT
-
-chmod +x "$M/root/stage2.sh"
-chroot "$M" /bin/bash /root/stage2.sh
-rm -f "$M/root/stage2.sh" "$M/root/vars.sh"
-
-cd /
-unmount_all
-if mountpoint -q "$M" || awk -v m="$M" '$2 == m || index($2, m "/") == 1 {found=1} END {exit(found ? 0 : 1)}' /proc/mounts; then
-  die "não foi possível desmontar todas as montagens de $M"
-fi
-UNMOUNTED=1
-sync
-
-echo
-while true; do
-  if ! read -rp "Instalação concluída. Remova o Live ISO e pressione y para reiniciar: " REBOOT; then
-    echo
-    die "entrada interrompida; reinicie manualmente."
-  fi
-  case "$REBOOT" in
-    y|Y) break ;;
-    *) echo "Digite y para reiniciar." ;;
-  esac
-done
-echo "Reiniciando..."
-reboot
+    
